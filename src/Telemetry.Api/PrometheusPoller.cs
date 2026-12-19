@@ -8,15 +8,6 @@ public sealed class PrometheusPoller(ILogger<PrometheusPoller> logger, IHttpClie
 {
     public const string CacheKey = "stats_snapshot";
 
-    // 1 = UP, 0 = DOWN
-    private const string UpQuery = "probe_target_up";
-
-    // 5m rolling average latency (ms)
-    private const string AvgQuery = "rate(probe_duration_milliseconds_sum[5m]) / rate(probe_duration_milliseconds_count[5m])";
-
-    // 5m 95th-percentile latency (ms)
-    private const string P95Query = "histogram_quantile(0.95, sum by (target, le) (rate(probe_duration_milliseconds_bucket[5m])))";
-
     protected override async Task ExecuteAsync(CancellationToken cancelToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
@@ -35,9 +26,9 @@ public sealed class PrometheusPoller(ILogger<PrometheusPoller> logger, IHttpClie
         {
             var client = httpClientFactory.CreateClient("prometheus");
 
-            var upByTarget = await QueryByTargetAsync(client, UpQuery, cancelToken);
-            var avgMsByTarget = await QueryByTargetAsync(client, AvgQuery, cancelToken);
-            var p95MsByTarget = await QueryByTargetAsync(client, P95Query, cancelToken);
+            var upByTarget = await QueryByTargetAsync(client, PromQlQueries.TargetUp, cancelToken);
+            var avgMsByTarget = await QueryByTargetAsync(client, PromQlQueries.TargetAvgMs, cancelToken);
+            var p95MsByTarget = await QueryByTargetAsync(client, PromQlQueries.TargetP95Ms, cancelToken);
 
             var targets = upByTarget
                 .Select(entry => new TargetStatus(
@@ -47,7 +38,12 @@ public sealed class PrometheusPoller(ILogger<PrometheusPoller> logger, IHttpClie
                     p95MsByTarget.TryGetValue(entry.Key, out var p95) ? Math.Round(p95, 1) : null))
                 .ToList();
 
-            cache.Set(CacheKey, new StatsSnapshot(DateTimeOffset.UtcNow, targets));
+            var host = new HostStats(
+                await QuerySingleAsync(client, PromQlQueries.HostCpuPercent, cancelToken),
+                await QuerySingleAsync(client, PromQlQueries.HostMemoryPercent, cancelToken),
+                await QuerySingleAsync(client, PromQlQueries.HostDiskPercent, cancelToken));
+
+            cache.Set(CacheKey, new StatsSnapshot(DateTimeOffset.UtcNow, host, targets));
             logger.LogInformation("Refreshed stats cache with {Count} target(s)", targets.Count);
         }
         catch (Exception ex) when (!cancelToken.IsCancellationRequested)
@@ -77,5 +73,18 @@ public sealed class PrometheusPoller(ILogger<PrometheusPoller> logger, IHttpClie
         }
 
         return map;
+    }
+
+    private static async Task<double?> QuerySingleAsync(HttpClient client, string promQl, CancellationToken cancelToken)
+    {
+        var url = $"/api/v1/query?query={Uri.EscapeDataString(promQl)}";
+        var json = await client.GetStringAsync(url, cancelToken);
+        var results = JsonNode.Parse(json)?["data"]?["result"]?.AsArray();
+        var raw = results is { Count: > 0 } ? results[0]?["value"]?[1]?.GetValue<string>() : null;
+
+        if (double.TryParse(raw, CultureInfo.InvariantCulture, out var val) && double.IsFinite(val))
+            return Math.Round(val, 1);
+
+        return null;
     }
 }
