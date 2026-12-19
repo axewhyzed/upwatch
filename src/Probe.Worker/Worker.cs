@@ -1,16 +1,53 @@
+using System.Diagnostics;
+using Microsoft.Extensions.Options;
+
 namespace Probe.Worker;
 
-public class Worker(ILogger<Worker> logger) : BackgroundService
+public sealed class Worker(ILogger<Worker> logger, IHttpClientFactory httpClientFactory, IOptions<ProbeOptions> options) : BackgroundService
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override async Task ExecuteAsync(CancellationToken cancelToken)
     {
-        while (!stoppingToken.IsCancellationRequested)
+        var config = options.Value;
+        var interval = TimeSpan.FromSeconds(config.IntervalSeconds);
+        var timeout = TimeSpan.FromSeconds(config.TimeoutSeconds);
+
+        using var timer = new PeriodicTimer(interval);
+
+        // Run immediately on startup, then every IntervalSeconds
+        do
         {
-            if (logger.IsEnabled(LogLevel.Information))
+            await CheckAllTargetsAsync(config.Targets, timeout, cancelToken);
+        }
+        while (await timer.WaitForNextTickAsync(cancelToken));
+    }
+
+    private async Task CheckAllTargetsAsync(List<ProbeTarget> targets, TimeSpan timeout, CancellationToken cancelToken)
+    {
+        var client = httpClientFactory.CreateClient("probe");
+
+        foreach (var target in targets)
+        {
+            var sw = Stopwatch.StartNew();
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancelToken);
+            timeoutCts.CancelAfter(timeout);
+
+            try
             {
-                logger.LogInformation("Worker running at: {time}", DateTimeOffset.Now);
+                using var response = await client.GetAsync(target.Url, timeoutCts.Token);
+                sw.Stop();
+
+                var status = response.IsSuccessStatusCode ? "UP" : "DOWN";
+                logger.LogInformation(
+                    "[{Status}] {Name} ({Url}) -> {StatusCode} in {ElapsedMs}ms",
+                    status, target.Name, target.Url, (int)response.StatusCode, sw.ElapsedMilliseconds);
             }
-            await Task.Delay(1000, stoppingToken);
+            catch (Exception ex) when (!cancelToken.IsCancellationRequested)
+            {
+                sw.Stop();
+                logger.LogWarning(
+                    "[DOWN] {Name} ({Url}) failed in {ElapsedMs}ms: {Error}",
+                    target.Name, target.Url, sw.ElapsedMilliseconds, ex.Message);
+            }
         }
     }
 }
