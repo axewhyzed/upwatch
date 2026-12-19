@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Caching.Memory;
 
@@ -6,6 +7,15 @@ namespace Telemetry.Api;
 public sealed class PrometheusPoller(ILogger<PrometheusPoller> logger, IHttpClientFactory httpClientFactory, IMemoryCache cache) : BackgroundService
 {
     public const string CacheKey = "stats_snapshot";
+
+    // 1 = UP, 0 = DOWN
+    private const string UpQuery = "probe_target_up";
+
+    // 5m rolling average latency (ms)
+    private const string AvgQuery = "rate(probe_duration_milliseconds_sum[5m]) / rate(probe_duration_milliseconds_count[5m])";
+
+    // 5m 95th-percentile latency (ms)
+    private const string P95Query = "histogram_quantile(0.95, sum by (target, le) (rate(probe_duration_milliseconds_bucket[5m])))";
 
     protected override async Task ExecuteAsync(CancellationToken cancelToken)
     {
@@ -24,20 +34,18 @@ public sealed class PrometheusPoller(ILogger<PrometheusPoller> logger, IHttpClie
         try
         {
             var client = httpClientFactory.CreateClient("prometheus");
-            var json = await client.GetStringAsync("/api/v1/query?query=probe_target_up", cancelToken);
 
-            var results = JsonNode.Parse(json)?["data"]?["result"]?.AsArray();
-            var targets = new List<TargetStatus>();
+            var upByTarget = await QueryByTargetAsync(client, UpQuery, cancelToken);
+            var avgMsByTarget = await QueryByTargetAsync(client, AvgQuery, cancelToken);
+            var p95MsByTarget = await QueryByTargetAsync(client, P95Query, cancelToken);
 
-            if (results is not null)
-            {
-                foreach (var item in results)
-                {
-                    var name = item?["metric"]?["target"]?.GetValue<string>() ?? "unknown";
-                    var value = item?["value"]?[1]?.GetValue<string>(); // Prometheus returns "1" or "0" as a string
-                    targets.Add(new TargetStatus(name, value == "1"));
-                }
-            }
+            var targets = upByTarget
+                .Select(entry => new TargetStatus(
+                    entry.Key,
+                    entry.Value == 1,
+                    avgMsByTarget.TryGetValue(entry.Key, out var avg) ? Math.Round(avg, 1) : null,
+                    p95MsByTarget.TryGetValue(entry.Key, out var p95) ? Math.Round(p95, 1) : null))
+                .ToList();
 
             cache.Set(CacheKey, new StatsSnapshot(DateTimeOffset.UtcNow, targets));
             logger.LogInformation("Refreshed stats cache with {Count} target(s)", targets.Count);
@@ -47,5 +55,27 @@ public sealed class PrometheusPoller(ILogger<PrometheusPoller> logger, IHttpClie
             // Keep the previous cached snapshot if Prometheus is briefly unreachable
             logger.LogWarning("Failed to refresh stats from Prometheus: {Error}", ex.Message);
         }
+    }
+
+    private static async Task<Dictionary<string, double>> QueryByTargetAsync(HttpClient client, string promQl, CancellationToken cancelToken)
+    {
+        var url = $"/api/v1/query?query={Uri.EscapeDataString(promQl)}";
+        var json = await client.GetStringAsync(url, cancelToken);
+        var results = JsonNode.Parse(json)?["data"]?["result"]?.AsArray();
+
+        var map = new Dictionary<string, double>();
+        if (results is null) return map;
+
+        foreach (var item in results)
+        {
+            var name = item?["metric"]?["target"]?.GetValue<string>();
+            var raw = item?["value"]?[1]?.GetValue<string>();
+
+            // Ignore NaN/Inf so JSON serialization never throws on cold start
+            if (name is not null && double.TryParse(raw, CultureInfo.InvariantCulture, out var val) && double.IsFinite(val))
+                map[name] = val;
+        }
+
+        return map;
     }
 }
