@@ -1,13 +1,35 @@
 services:
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    pid: host
+    command:
+      - "--path.procfs=/host/proc"
+      - "--path.sysfs=/host/sys"
+      - "--path.rootfs=/host/root"
+      - "--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)"
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/host/root:ro
+    mem_limit: 48m
+    networks:
+      - monitoring
+
   prometheus:
     image: prom/prometheus:v3.17.0
-    ports:
-      - "9090:9090" # local dev only; never expose publicly on VPS
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=7d"
+      - "--storage.tsdb.retention.size=512MB"
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
     environment:
       - GOMEMLIMIT=96MiB
     mem_limit: 128m
+    networks:
+      - monitoring
 
   probe-worker:
     build:
@@ -17,6 +39,8 @@ services:
       - DOTNET_gcServer=0
       - DOTNET_GCConserveMemory=5
     mem_limit: 96m
+    networks:
+      - monitoring
 
   telemetry-api:
     build:
@@ -31,3 +55,13 @@ services:
       - DOTNET_gcServer=0
       - DOTNET_GCConserveMemory=5
     mem_limit: 128m
+    networks:
+      - monitoring
+
+volumes:
+  prometheus-data:
+
+networks:
+  monitoring:
+    name: ${MONITORING_DOCKER_NETWORK:-monitoring-net}
+    external: ${MONITORING_DOCKER_EXTERNAL:-false}
