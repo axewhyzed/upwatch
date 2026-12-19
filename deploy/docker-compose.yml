@@ -1,0 +1,10 @@
+services:
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    ports:
+      - "9090:9090" # local dev only; never expose publicly
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    environment:
+      - GOMEMLIMIT=96MiB
+    mem_limit: 128m
