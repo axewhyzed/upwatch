@@ -7,8 +7,15 @@ type TargetStatus = {
   p95Ms: number | null
 }
 
+type HostStats = {
+  cpuPercent: number | null
+  memoryUsedPercent: number | null
+  diskUsedPercent: number | null
+}
+
 type StatsSnapshot = {
   updatedAt: string
+  host: HostStats
   targets: TargetStatus[]
 }
 
@@ -53,6 +60,26 @@ export default function App() {
 
       {stats && (
         <>
+          <section className="host-grid">
+            <div className="host-card">
+              <span className="host-label">CPU</span>
+              <span className="host-value">
+                {stats.host.cpuPercent !== null ? `${stats.host.cpuPercent}%` : '—'}
+              </span>
+            </div>
+            <div className="host-card">
+              <span className="host-label">Memory</span>
+              <span className="host-value">
+                {stats.host.memoryUsedPercent !== null ? `${stats.host.memoryUsedPercent}%` : '—'}
+              </span>
+            </div>
+            <div className="host-card">
+              <span className="host-label">Disk</span>
+              <span className="host-value">
+                {stats.host.diskUsedPercent !== null ? `${stats.host.diskUsedPercent}%` : '—'}
+              </span>
+            </div>
+          </section>
           <ul className="list">
             {stats.targets.map((target) => (
               <li key={target.name} className="row">

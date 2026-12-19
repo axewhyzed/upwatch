@@ -90,3 +90,33 @@ body {
   margin-top: 16px;
   text-align: right;
 }
+
+.host-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.host-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 20px;
+  border: 1px solid #262a33;
+  border-radius: 10px;
+  background: #161920;
+}
+
+.host-label {
+  font-size: 0.75rem;
+  color: #9aa1ae;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.host-value {
+  font-size: 1.25rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
