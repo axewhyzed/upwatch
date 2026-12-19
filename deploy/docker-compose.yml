@@ -2,9 +2,32 @@ services:
   prometheus:
     image: prom/prometheus:v3.17.0
     ports:
-      - "9090:9090" # local dev only; never expose publicly
+      - "9090:9090" # local dev only; never expose publicly on VPS
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
     environment:
       - GOMEMLIMIT=96MiB
+    mem_limit: 128m
+
+  probe-worker:
+    build:
+      context: ..
+      dockerfile: src/Probe.Worker/Dockerfile
+    environment:
+      - DOTNET_gcServer=0
+      - DOTNET_GCConserveMemory=5
+    mem_limit: 96m
+
+  telemetry-api:
+    build:
+      context: ..
+      dockerfile: src/Telemetry.Api/Dockerfile
+    depends_on:
+      - prometheus
+    ports:
+      - "5266:8080"
+    environment:
+      - Prometheus__BaseUrl=http://prometheus:9090
+      - DOTNET_gcServer=0
+      - DOTNET_GCConserveMemory=5
     mem_limit: 128m
