@@ -1,0 +1,92 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: system-ui, -apple-system, sans-serif;
+  background: #0f1115;
+  color: #e6e8ec;
+  min-height: 100vh;
+}
+
+.page {
+  margin: 0 auto;
+  padding: 64px 20px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 24px;
+}
+
+.header h1 {
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
+.list {
+  list-style: none;
+  border: 1px solid #262a33;
+  border-radius: 10px;
+  background: #161920;
+  overflow: hidden;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 20px;
+  border-bottom: 1px solid #262a33;
+}
+
+.row:last-child {
+  border-bottom: none;
+}
+
+.name {
+  font-weight: 500;
+}
+
+.metrics {
+  font-size: 0.875rem;
+  color: #9aa1ae;
+  font-variant-numeric: tabular-nums;
+}
+
+.pill {
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.pill.up {
+  background: #123322;
+  color: #4ade80;
+}
+
+.pill.down {
+  background: #3a1618;
+  color: #f87171;
+}
+
+.error {
+  color: #f87171;
+  margin-bottom: 16px;
+}
+
+.muted {
+  color: #9aa1ae;
+  font-size: 0.875rem;
+}
+
+.footer {
+  margin-top: 16px;
+  text-align: right;
+}
