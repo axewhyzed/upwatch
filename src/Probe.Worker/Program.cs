@@ -6,6 +6,7 @@ builder.Services.Configure<ProbeOptions>(builder.Configuration.GetSection(ProbeO
 
 builder.Services.AddHttpClient("probe");
 builder.Services.AddHostedService<Worker>();
+builder.Services.AddSingleton<IEventPublisher, InMemoryEventPublisher>();
 
 // Collect our custom probe metrics and expose them in Prometheus format
 builder.Services.AddOpenTelemetry()

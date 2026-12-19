@@ -1,10 +1,11 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Options;
 using System.Diagnostics.Metrics;
+using Monitoring.Contracts;
 
 namespace Probe.Worker;
 
-public sealed class Worker(ILogger<Worker> logger, IHttpClientFactory httpClientFactory, IOptions<ProbeOptions> options) : BackgroundService
+public sealed class Worker(ILogger<Worker> logger, IHttpClientFactory httpClientFactory, IOptions<ProbeOptions> options, IEventPublisher eventPublisher) : BackgroundService
 {
     private static readonly Meter ProbeMeter = new("Probe.Worker");
 
@@ -13,6 +14,8 @@ public sealed class Worker(ILogger<Worker> logger, IHttpClientFactory httpClient
 
     // Tracks probe response latency in milliseconds
     private static readonly Histogram<double> ProbeDurationMs = ProbeMeter.CreateHistogram<double>("probe_duration", unit: "ms");
+    // Tracks last known UP/DOWN state per target so events fire only on transitions
+    private readonly Dictionary<string, bool> _lastState = [];
     protected override async Task ExecuteAsync(CancellationToken cancelToken)
     {
         var config = options.Value;
@@ -52,6 +55,7 @@ public sealed class Worker(ILogger<Worker> logger, IHttpClientFactory httpClient
                 logger.LogInformation(
                     "[{Status}] {Name} ({Url}) -> {StatusCode} in {ElapsedMs}ms",
                     status, target.Name, target.Url, (int)response.StatusCode, sw.ElapsedMilliseconds);
+                await HandleTransitionAsync(target.Name, isUp, $"HTTP {(int)response.StatusCode}", cancelToken);
             }
             catch (Exception ex) when (!cancelToken.IsCancellationRequested)
             {
@@ -61,7 +65,26 @@ public sealed class Worker(ILogger<Worker> logger, IHttpClientFactory httpClient
                 logger.LogWarning(
                     "[DOWN] {Name} ({Url}) failed in {ElapsedMs}ms: {Error}",
                     target.Name, target.Url, sw.ElapsedMilliseconds, ex.Message);
+                await HandleTransitionAsync(target.Name, false, ex.Message, cancelToken);
             }
         }
+    }
+
+    private async Task HandleTransitionAsync(string targetName, bool isUp, string detail, CancellationToken cancelToken)
+    {
+        var hadPrevious = _lastState.TryGetValue(targetName, out var wasUp);
+        _lastState[targetName] = isUp;
+
+        // Stay quiet if a target is UP on startup; only alert on real changes (or starting DOWN)
+        if (!hadPrevious)
+        {
+            if (!isUp) await eventPublisher.PublishAsync(new ProbeEvent(ProbeEventTypes.ServiceDown, targetName, DateTimeOffset.UtcNow, detail), cancelToken);
+            return;
+        }
+
+        if (wasUp == isUp) return;
+
+        var eventType = isUp ? ProbeEventTypes.ServiceRecovered : ProbeEventTypes.ServiceDown;
+        await eventPublisher.PublishAsync(new ProbeEvent(eventType, targetName, DateTimeOffset.UtcNow, detail), cancelToken);
     }
 }
