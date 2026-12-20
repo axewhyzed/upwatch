@@ -1,0 +1,67 @@
+services:
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    restart: unless-stopped
+    pid: host
+    command:
+      - "--path.procfs=/host/proc"
+      - "--path.sysfs=/host/sys"
+      - "--path.rootfs=/host/root"
+      - "--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)"
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/host/root:ro
+    mem_limit: 48m
+    networks:
+      - monitoring
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    restart: unless-stopped
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=7d"
+      - "--storage.tsdb.retention.size=512MB"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    environment:
+      - GOMEMLIMIT=96MiB
+    mem_limit: 128m
+    networks:
+      - monitoring
+
+  probe-worker:
+    image: ghcr.io/axewhyzed/upwatch-probe-worker:latest
+    restart: unless-stopped
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - DOTNET_gcServer=0
+      - DOTNET_GCConserveMemory=5
+    mem_limit: 96m
+    networks:
+      - monitoring
+
+  telemetry-api:
+    image: ghcr.io/axewhyzed/upwatch-telemetry-api:latest
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    environment:
+      - Prometheus__BaseUrl=http://prometheus:9090
+      - Cors__AllowedOrigins__0=${CORS_ALLOWED_ORIGIN:-http://localhost:5173}
+      - DOTNET_gcServer=0
+      - DOTNET_GCConserveMemory=5
+    mem_limit: 128m
+    networks:
+      - monitoring
+
+volumes:
+  prometheus-data:
+
+networks:
+  monitoring:
+    name: ${MONITORING_DOCKER_NETWORK:-monitoring-net}
+    external: ${MONITORING_DOCKER_EXTERNAL:-false}
