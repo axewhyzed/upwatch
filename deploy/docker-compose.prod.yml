@@ -36,6 +36,8 @@ services:
   probe-worker:
     image: ghcr.io/axewhyzed/upwatch-probe-worker:latest
     restart: unless-stopped
+    volumes:
+      - ${PROBE_CONFIG_FILE:-../src/Probe.Worker/appsettings.json}:/app/appsettings.Production.json:ro
     environment:
       - ASPNETCORE_ENVIRONMENT=Production
       - DOTNET_gcServer=0
