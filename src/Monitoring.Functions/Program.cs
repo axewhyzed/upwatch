@@ -19,5 +19,6 @@ if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("APPLICATIONINSIGHT
 }
 
 builder.Services.AddSingleton<IIncidentStore, InMemoryIncidentStore>();
+builder.Services.AddHttpClient("canary");
 
 builder.Build().Run();
